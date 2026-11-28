@@ -11,6 +11,8 @@ const int STBY = 26;
 
 const int BUZZER = 22;
 
+const int LIGHTSENSOR = 34;
+
 // LEDC PWM configuration (20 kHz silent frequency, 10-bit resolution)
 const int PWM_FREQ = 20000;
 const int PWM_RES = 10;
@@ -37,6 +39,8 @@ unsigned long lastUpdatedL = 0;
 const int ACCEL_RATE = 140;
 
 unsigned long serialTimer = 0;
+
+int lastLightReading = 1500;
 
 //honk variables
 enum HonkState {IDLE, HONK, PAUSE, HONKHONK};
@@ -77,6 +81,8 @@ void setup() {
   pinMode(STBY, OUTPUT);
   pinMode(BUZZER, OUTPUT);
 
+  pinMode(LIGHTSENSOR, INPUT);
+
   ledcAttach(PWMA, PWM_FREQ, PWM_RES);
   ledcAttach(PWMB, PWM_FREQ, PWM_RES);
 
@@ -91,6 +97,17 @@ void setup() {
 }
 
 void loop() {
+  int lightSensorReading = analogRead(LIGHTSENSOR);
+  Serial.print("light sensor: ");
+  Serial.println(lightSensorReading);
+  if (abs(lightSensorReading - lastLightReading) > 320) {
+    buzzerState = HONK;
+    tone(BUZZER, 2000);
+    buzzerTimer = millis();
+    brake();
+    delay(100);
+  }
+  lastLightReading = lightSensorReading;
   if (newDataRec) {
     newDataRec = false;
     int rawX = incomingData.xValue;
@@ -148,7 +165,7 @@ void loop() {
   }
 
   //trigger honk
-  if (incomingData.click == LOW && lastClickState == HIGH && buzzerState == IDLE && millis() > 300) {
+  if (incomingData.click == LOW && lastClickState == HIGH && buzzerState == IDLE && millis() > 320) {
     buzzerState = HONK;
     tone(BUZZER, 2000);
     buzzerTimer = millis();

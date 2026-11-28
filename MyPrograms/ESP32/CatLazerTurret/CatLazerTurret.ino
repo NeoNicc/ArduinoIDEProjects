@@ -23,6 +23,7 @@ int step = 3;
 enum Mode {AUTO, MANUAL};
 Mode mode = AUTO;
 unsigned long angleSwitchTimer = 0;
+int autoTimer = 800;
 
 typedef struct struct_message {
   int xValue;
@@ -109,11 +110,12 @@ void loop() {
   if (mode == AUTO) {
     unsigned long currentMillis = millis();
 
-    if (currentMillis - angleSwitchTimer > random(800, 1501)) {
+    if (currentMillis - angleSwitchTimer > autoTimer) {
       angleSwitchTimer = currentMillis;
 
       targetX = random(140, 160);
       targetY = random(50, 130);
+      autoTimer = random(500, 1501);
     }
   }
 
