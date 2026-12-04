@@ -7,13 +7,16 @@
 const int PWMA = 18;
 const int AIN1 = 19;
 const int AIN2 = 21;
+const int PWMB = 25;
+const int BIN1 = 26;
+const int BIN2 = 27;
 const int STBY = 22;
 const int STEER = 23;
 
 const int PWM_FREQUENCY = 100;
 const int PWM_RES = 10; // 1023
-const int MAX_PWM = 1023;
-const int MIN_PWM = 600;
+int MAX_PWM = 600; //altered by nitro
+const int MIN_PWM = 250;
 
 const int DEADZONE = 250;
 const int X_CENTER_VALUE = 1875;
@@ -24,6 +27,18 @@ unsigned long moveTimer = 0;
 int speed = 30;
 int step = 150;
 int lastSpeed = 0;
+
+//boost 
+enum BOOST {IDLE, BOOSTING, BOOSTED};
+BOOST boostState = IDLE;
+unsigned long boostTimer = 0;
+
+bool lastClickState = HIGH;
+unsigned long currentNitro = 0;
+unsigned long nitroTimer = 0;
+
+//emergency
+unsigned long stopper = 0;
 
 Servo steeringServo;
 
@@ -57,9 +72,12 @@ void setup() {
   pinMode(AIN1, OUTPUT);
   pinMode(AIN2, OUTPUT);
   pinMode(STBY, OUTPUT);
+  pinMode(BIN1, OUTPUT);
+  pinMode(BIN2, OUTPUT);
   digitalWrite(STBY, HIGH);
 
   ledcAttach(PWMA, PWM_FREQUENCY, PWM_RES);
+  ledcAttach(PWMB, PWM_FREQUENCY, PWM_RES);
 
   WiFi.mode(WIFI_STA);
 
@@ -76,7 +94,7 @@ void setup() {
 }
 
 void loop() {
-  static struct_message latestInput = {1900, 1900, 0};
+  static struct_message latestInput = {1900, 1900, 1};
   bool newData = false;
   portENTER_CRITICAL(&dataMux);
   if (newDataRec) {
@@ -86,8 +104,11 @@ void loop() {
   }
   portEXIT_CRITICAL(&dataMux);
 
+  unsigned long currentStopper = millis();
+ 
   if (newData) {
     newData = false;
+    stopper = currentStopper;
 
     int rawX = latestInput.xValue;
     int rawY = latestInput.yValue;
@@ -111,15 +132,62 @@ void loop() {
     int steering = map(rawY, 0, 4095, 50, 130);
     steering = constrain(steering, 50, 130);
     steeringServo.write(steering);
+  } else {
+    if (currentStopper - stopper > 300) {
+      targetX = 0;
+      if (lastSpeed > 0) {
+        smoothMove(0, direction);
+      } else {
+        brake();
+      }
+    }
   }
 
   if (targetX > 0) {
-    smoothMove(targetX, direction);
+    if (lastSpeed == 0 && boostState == IDLE) {
+      boostState = BOOSTING;
+      boostTimer = millis();
+      if (direction) {
+        digitalWrite(AIN1, HIGH);
+        digitalWrite(AIN2, LOW);
+        digitalWrite(BIN2, HIGH);
+        digitalWrite(BIN1, LOW);
+      } else if (!direction) {
+        digitalWrite(AIN1, LOW);
+        digitalWrite(AIN2, HIGH);
+        digitalWrite(BIN2, LOW);
+        digitalWrite(BIN1, HIGH);
+      }
+      ledcWrite(PWMA, MAX_PWM);
+      ledcWrite(PWMB, MAX_PWM);
+    }
+
+    if (boostState == BOOSTING) {
+      if (millis() - boostTimer > 30) {
+        boostState = IDLE;
+        lastSpeed = MIN_PWM;
+        smoothMove(targetX, direction);
+      }
+    } else {
+      smoothMove(targetX, direction);
+    }
   }
-  Serial.print("lastSpeed: ");
-  Serial.println(lastSpeed);
-  Serial.print("targetX: ");
-  Serial.println(targetX);
+
+  //NITROOOO
+  if (latestInput.click == LOW && lastClickState == HIGH) {
+    nitroTimer = millis();
+    MAX_PWM = 1023;
+    if (targetX > 550) targetX = MAX_PWM;
+  }
+  lastClickState = latestInput.click;
+
+  currentNitro = millis();
+  if (currentNitro - nitroTimer > 2000) {
+    MAX_PWM = 600;
+    if (targetX > MAX_PWM) {
+      targetX = MAX_PWM;
+    }
+  }
 }
 
 void smoothMove(int target, bool direct) {
@@ -144,20 +212,29 @@ void smoothMove(int target, bool direct) {
   if (direct == true) {
     digitalWrite(AIN1, HIGH);
     digitalWrite(AIN2, LOW);
+    digitalWrite(BIN2, HIGH);
+    digitalWrite(BIN1, LOW);
   }
   if (direct == false) {
     digitalWrite(AIN1, LOW);
     digitalWrite(AIN2, HIGH);
+    digitalWrite(BIN2, LOW);
+    digitalWrite(BIN1, HIGH);
   }
 
-  ledcWrite(PWMA, lastSpeed); //lastSpeed
+  ledcWrite(PWMA, lastSpeed);
+  ledcWrite(PWMB, lastSpeed);
 }
 
 void brake() {
   digitalWrite(AIN1, LOW);
   digitalWrite(AIN2, LOW);
+  digitalWrite(BIN1, LOW);
+  digitalWrite(BIN2, LOW);
   ledcWrite(PWMA, 0);
+  ledcWrite(PWMB, 0);
 
   lastSpeed = 0;
   targetX = 0;
+  boostState = IDLE;
 }

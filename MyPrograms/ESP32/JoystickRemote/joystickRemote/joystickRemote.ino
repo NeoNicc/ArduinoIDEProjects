@@ -7,10 +7,14 @@ uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 const int JOY_SW_PIN = 32;
 const int JOY_X_PIN = 34;
 const int JOY_Y_PIN = 35;
+const int POTENT = 33;
+
+unsigned long serialTimer = 0;
 
 typedef struct struct_message {
   int xValue;
   int yValue;
+  int potent;
   int click;
 } struct_message;
 
@@ -48,7 +52,15 @@ void loop() {
   // put your main code here, to run repeatedly:
   myData.xValue = analogRead(JOY_X_PIN);
   myData.yValue = analogRead(JOY_Y_PIN);
+  myData.potent = analogRead(POTENT);
   myData.click = digitalRead(JOY_SW_PIN);
+
+  unsigned long current = millis();
+  if (current - serialTimer > 300) {
+    serialTimer = current;
+    Serial.print("potent: ");
+    Serial.println(myData.potent);
+  }
 
   esp_now_send(broadcastAddress, (uint8_t *) &myData, sizeof(myData));
 
